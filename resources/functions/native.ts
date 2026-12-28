@@ -1,4 +1,4 @@
-import { app, appleScript, clipboard, fs, globalShortcuts, iap, nativeWindow, nativeTray, nativeAutoLaunch, notifications, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
+import { app, appleScript, clipboard, fs, globalShortcuts, iap, keystrokeTap, nativeWindow, nativeTray, nativeAutoLaunch, notifications, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
 import { launcherDiagnostics, launcherTrayMenu, supportLinks } from './tray-menu'
 import { createExecutor } from './execution'
 import { createApplicationIconLoader } from './application-icons'
@@ -20,7 +20,7 @@ import type { ShortcutHolder } from './shortcuts'
 import { runSystemPlan } from './system-commands'
 import { scoutTrayIcon } from './scout-brand'
 import { windowFocusScript } from './windows'
-import { createKeystrokeBridgeController, detectCraftKeystrokeTap } from './keystroke-bridge'
+import { createDesktopKeystrokeTapAdapter, createKeystrokeBridgeController, detectCraftKeystrokeTap } from './keystroke-bridge'
 import type { KeystrokeBridgeStatus, KeystrokeForwardPayload } from './keystroke-bridge'
 import { inspectStoreKitBilling } from './ai-allowance'
 import { normalizePermissionState } from './permissions-ui'
@@ -420,7 +420,7 @@ export function createInlineKeystrokeBridge(
   reportState?: (state: KeystrokeBridgeStatus) => Promise<void> | void,
 ) {
   return createKeystrokeBridgeController({
-    adapter: detectCraftKeystrokeTap(),
+    adapter: createDesktopKeystrokeTapAdapter(keystrokeTap) ?? detectCraftKeystrokeTap(),
     dispatch,
     reportState,
   })

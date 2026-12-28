@@ -61,6 +61,13 @@ export interface CraftKeystrokeHost {
   removeEventListener?: (type: string, listener: (event: unknown) => void) => void
 }
 
+export interface DesktopKeystrokeTapClient {
+  isAvailable: () => boolean
+  start: () => Promise<{ ok?: boolean, active?: boolean, reason?: string }>
+  stop: () => Promise<void>
+  onKeystroke: (cb: (event: unknown) => void) => () => void
+}
+
 const allowedSpecialKeys = new Set([
   'Backspace',
   'Enter',
@@ -212,6 +219,63 @@ export function detectCraftKeystrokeTap(host: CraftKeystrokeHost | undefined = g
     async stop() {
       detach()
       try { await nativeTap.stop?.() }
+      catch { /* already stopped */ }
+    },
+  }
+}
+
+/**
+ * Wrap `@stacksjs/desktop/browser`'s `keystrokeTap` export as a volatile
+ * `KeystrokeTapAdapter`. Returns `null` when the host runtime does not expose
+ * `window.craft.keystrokeTap`, allowing callers to fall back cleanly.
+ */
+export function createDesktopKeystrokeTapAdapter(tap: DesktopKeystrokeTapClient | null | undefined): KeystrokeTapAdapter | null {
+  if (!tap || typeof tap.isAvailable !== 'function' || !tap.isAvailable()) {
+    return null
+  }
+
+  let detachListener: (() => void) | null = null
+
+  const detach = () => {
+    if (!detachListener) return
+    try { detachListener() }
+    catch { /* listener already detached */ }
+    detachListener = null
+  }
+
+  return {
+    mode: 'craft-cgeventtap',
+    available: true,
+    async start(onEvent) {
+      detach()
+      detachListener = tap.onKeystroke((raw: unknown) => {
+        const normalized = normalizeKeystrokeEvent(raw)
+        if (normalized) onEvent(normalized)
+      })
+      try {
+        const result = await tap.start()
+        if (isRecord(result) && result.ok === false) {
+          detach()
+          return {
+            ok: false,
+            reason: typeof result.reason === 'string' && result.reason.trim()
+              ? result.reason.trim()
+              : 'Craft declined to start the global CGEventTap.',
+          }
+        }
+        return { ok: true }
+      }
+      catch (reason) {
+        detach()
+        return {
+          ok: false,
+          reason: reason instanceof Error ? reason.message : 'Craft CGEventTap failed to start.',
+        }
+      }
+    },
+    async stop() {
+      detach()
+      try { await tap.stop() }
       catch { /* already stopped */ }
     },
   }

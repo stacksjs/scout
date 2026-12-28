@@ -13,6 +13,7 @@ import {
 } from '../resources/functions/snippet-expansion'
 import {
   classifyKeystrokeForMatcher,
+  createDesktopKeystrokeTapAdapter,
   createKeystrokeBridgeController,
   detectCraftKeystrokeTap,
   normalizeKeystrokeEvent,
@@ -386,4 +387,61 @@ test('bridge-state endpoint reports renderer Craft bridge availability and honor
     releaseOrm()
     db.close()
   }
+})
+
+test('createDesktopKeystrokeTapAdapter wraps @stacksjs/desktop/browser keystrokeTap cleanly and falls back when unavailable', async () => {
+  const unavailable = createDesktopKeystrokeTapAdapter({
+    isAvailable: () => false,
+    start: async () => ({ ok: false, active: false, reason: 'unavailable' }),
+    stop: async () => {},
+    onKeystroke: () => () => {},
+  })
+  expect(unavailable).toBeNull()
+
+  let subscriber: ((event: unknown) => void) | null = null
+  let starts = 0
+  let stops = 0
+  let shouldRefuse = false
+  const adapter = createDesktopKeystrokeTapAdapter({
+    isAvailable: () => true,
+    start: async () => {
+      starts++
+      if (shouldRefuse) return { ok: false, active: false, reason: 'App Sandbox denied' }
+      return { ok: true, active: true }
+    },
+    stop: async () => { stops++ },
+    onKeystroke: (cb) => {
+      subscriber = cb
+      return () => {
+        if (subscriber === cb) subscriber = null
+      }
+    },
+  })
+
+  expect(adapter).not.toBeNull()
+  expect(adapter!.mode).toBe('craft-cgeventtap')
+  expect(adapter!.available).toBe(true)
+
+  const seen: NativeKeystrokeEvent[] = []
+  const ok = await adapter!.start(event => seen.push(event))
+  expect(ok).toEqual({ ok: true })
+  expect(starts).toBe(1)
+  expect(subscriber).not.toBeNull()
+
+  subscriber!({ key: ';', keyCode: 41, synthetic: false, secureInput: false, timestamp: 123 })
+  subscriber!({ key: '', synthetic: false, secureInput: true, timestamp: 124 })
+  expect(seen).toEqual([
+    { key: ';', keyCode: 41, synthetic: false, secureInput: false, timestamp: 123 },
+    { key: '', synthetic: false, secureInput: true, timestamp: 124 },
+  ])
+
+  await adapter!.stop()
+  expect(stops).toBe(1)
+  expect(subscriber).toBeNull()
+
+  // Failed start detaches listener cleanly and surfaces reason.
+  shouldRefuse = true
+  const refused = await adapter!.start(event => seen.push(event))
+  expect(refused).toEqual({ ok: false, reason: 'App Sandbox denied' })
+  expect(subscriber).toBeNull()
 })
